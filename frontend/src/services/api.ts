@@ -50,7 +50,6 @@ export async function fetchCategories(): Promise<
  * Create a new expense
  */
 export async function createExpense(data: ExpenseFormData): Promise<Expense> {
-  // Convert category name to category_id
   const categories = await fetchCategories();
   const category = categories.find((c) => c.name === data.category);
 
@@ -70,7 +69,10 @@ export async function createExpense(data: ExpenseFormData): Promise<Expense> {
   });
 
   if (!response.ok) {
-    throw new Error("Failed to create expense");
+    const errorData = await response.json();
+    const error: any = new Error("Failed to create expense");
+    error.response = { data: errorData };
+    throw error;
   }
 
   return response.json();
