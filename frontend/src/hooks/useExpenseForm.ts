@@ -24,7 +24,6 @@ export function useExpenseForm({ initialData, onSubmit }: UseExpenseFormProps) {
 
   const handleChange = (field: keyof ExpenseFormData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
-    // Clear error for this field when user starts typing
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: undefined }));
     }
@@ -47,11 +46,19 @@ export function useExpenseForm({ initialData, onSubmit }: UseExpenseFormProps) {
 
     if (!formData.date) {
       newErrors.date = "Date is required";
+    } else if (formData.date > new Date().toISOString().split("T")[0]) {
+      newErrors.date = "Date cannot be in the future";
     }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
+
+  const isFormValid =
+    Number(formData.amount) > 0 &&
+    formData.description.trim() !== "" &&
+    formData.category !== "" &&
+    formData.date !== "";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,7 +70,6 @@ export function useExpenseForm({ initialData, onSubmit }: UseExpenseFormProps) {
     setIsSubmitting(true);
     try {
       await onSubmit(formData);
-      // Reset form on success
       setFormData({
         amount: "",
         description: "",
@@ -71,8 +77,18 @@ export function useExpenseForm({ initialData, onSubmit }: UseExpenseFormProps) {
         date: formatDate(new Date()),
       });
       setErrors({});
-    } catch (error) {
-      console.error("Form submission error:", error);
+    } catch (error: any) {
+      const serverErrors = error?.response?.data?.errors as string[] | undefined;
+      if (serverErrors?.length) {
+        const newErrors: Partial<ExpenseFormData> = {};
+        serverErrors.forEach((msg) => {
+          if (msg.toLowerCase().includes("date")) newErrors.date = msg;
+          else if (msg.toLowerCase().includes("amount")) newErrors.amount = msg;
+          else if (msg.toLowerCase().includes("description")) newErrors.description = msg;
+          else if (msg.toLowerCase().includes("category")) newErrors.category = msg;
+        });
+        setErrors(newErrors);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -92,6 +108,7 @@ export function useExpenseForm({ initialData, onSubmit }: UseExpenseFormProps) {
     formData,
     errors,
     isSubmitting,
+    isFormValid,
     handleChange,
     handleSubmit,
     resetForm,

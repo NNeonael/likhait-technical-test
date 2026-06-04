@@ -1,114 +1,116 @@
 /**
- * Form component for adding/editing expenses
+ * Custom hook for managing expense form state and validation
  */
 
-import React from "react";
+import { useState } from "react";
 import { ExpenseFormData } from "../types";
-import { EXPENSE_CATEGORIES } from "../constants/categories";
-import { TextField, SelectBox, Button } from "../vibes";
-import { useExpenseForm } from "../hooks/useExpenseForm";
+import { formatDate } from "../utils/expenseUtils";
 
-interface ExpenseFormProps {
+interface UseExpenseFormProps {
   initialData?: Partial<ExpenseFormData>;
   onSubmit: (data: ExpenseFormData) => Promise<void>;
-  onCancel?: () => void;
-  submitLabel?: string;
 }
 
-export function ExpenseForm({
-  initialData,
-  onSubmit,
-  onCancel,
-  submitLabel = "Add Expense",
-}: ExpenseFormProps) {
-  const { formData, errors, isSubmitting, handleChange, handleSubmit } =
-    useExpenseForm({
-      initialData,
-      onSubmit,
+export function useExpenseForm({ initialData, onSubmit }: UseExpenseFormProps) {
+  const [formData, setFormData] = useState<ExpenseFormData>({
+    amount: initialData?.amount || "",
+    description: initialData?.description || "",
+    category: initialData?.category || "",
+    date: initialData?.date || formatDate(new Date()),
+  });
+
+  const [errors, setErrors] = useState<Partial<ExpenseFormData>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleChange = (field: keyof ExpenseFormData, value: string) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    if (errors[field]) {
+      setErrors((prev) => ({ ...prev, [field]: undefined }));
+    }
+  };
+
+  const validateForm = (): boolean => {
+    const newErrors: Partial<ExpenseFormData> = {};
+
+    if (!formData.amount || Number(formData.amount) <= 0) {
+      newErrors.amount = "Amount must be greater than 0";
+    }
+
+    if (!formData.description.trim()) {
+      newErrors.description = "Description is required";
+    }
+
+    if (!formData.category) {
+      newErrors.category = "Category is required";
+    }
+
+    if (!formData.date) {
+      newErrors.date = "Date is required";
+    } else if (formData.date > new Date().toISOString().split("T")[0]) {
+      newErrors.date = "Date cannot be in the future";
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const isFormValid =
+    Number(formData.amount) > 0 &&
+    formData.description.trim() !== "" &&
+    formData.category !== "" &&
+    formData.date !== "";
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!validateForm()) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await onSubmit(formData);
+      setFormData({
+        amount: "",
+        description: "",
+        category: "",
+        date: formatDate(new Date()),
+      });
+      setErrors({});
+    } catch (error: any) {
+      const serverErrors = error?.response?.data?.errors as string[] | undefined;
+      if (serverErrors?.length) {
+        const newErrors: Partial<ExpenseFormData> = {};
+        serverErrors.forEach((msg) => {
+          if (msg.toLowerCase().includes("date")) newErrors.date = msg;
+          else if (msg.toLowerCase().includes("amount")) newErrors.amount = msg;
+          else if (msg.toLowerCase().includes("description")) newErrors.description = msg;
+          else if (msg.toLowerCase().includes("category")) newErrors.category = msg;
+        });
+        setErrors(newErrors);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const resetForm = () => {
+    setFormData({
+      amount: initialData?.amount || "",
+      description: initialData?.description || "",
+      category: initialData?.category || "",
+      date: initialData?.date || formatDate(new Date()),
     });
-
-  const formStyle: React.CSSProperties = {
-    display: "flex",
-    flexDirection: "column",
-    gap: "1rem",
+    setErrors({});
   };
 
-  const buttonGroupStyle: React.CSSProperties = {
-    display: "flex",
-    gap: "0.5rem",
-    marginTop: "0.5rem",
+  return {
+    formData,
+    errors,
+    isSubmitting,
+    isFormValid,
+    handleChange,
+    handleSubmit,
+    resetForm,
   };
-
-  const categoryOptions = EXPENSE_CATEGORIES.map((category) => ({
-    value: category,
-    label: category,
-  }));
-
-  return (
-    <form onSubmit={handleSubmit} style={formStyle}>
-      <TextField
-        label="Amount"
-        type="number"
-        step="0.01"
-        placeholder="0.00"
-        value={formData.amount}
-        onChange={(e) => handleChange("amount", e.target.value)}
-        error={errors.amount}
-        fullWidth
-        required
-      />
-
-      <TextField
-        label="Description"
-        type="text"
-        placeholder="Enter description"
-        value={formData.description}
-        onChange={(e) => handleChange("description", e.target.value)}
-        error={errors.description}
-        fullWidth
-        required
-      />
-
-      <SelectBox
-        label="Category"
-        options={categoryOptions}
-        value={formData.category}
-        onChange={(e) => handleChange("category", e.target.value)}
-        error={errors.category}
-        fullWidth
-        required
-      />
-
-      <TextField
-        label="Date"
-        type="date"
-        value={formData.date}
-        onChange={(e) => handleChange("date", e.target.value)}
-        error={errors.date}
-        fullWidth
-        required
-      />
-
-      <div style={buttonGroupStyle}>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={isSubmitting}
-          fullWidth
-        >
-          {isSubmitting ? "Submitting..." : submitLabel}
-        </Button>
-        {onCancel && (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={onCancel}
-            disabled={isSubmitting}
-          >
-            Cancel
-          </Button>
-        )}
-      </div>
-    </form>
-  );
 }
